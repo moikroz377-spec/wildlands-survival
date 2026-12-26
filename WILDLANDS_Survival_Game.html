@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101820"><title>WILDLANDS: Survival</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;color:#fff;font-family:system-ui,Arial}canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 4px #000}
+.panel{background:#071018c9;border:1px solid #ffffff25;border-radius:12px;padding:9px 12px;backdrop-filter:blur(5px)}
+#top{position:absolute;left:10px;top:10px;display:flex;gap:7px;flex-wrap:wrap;max-width:72%}.stat{font-size:12px;min-width:82px}.bar{height:6px;background:#34414a;border-radius:9px;margin-top:4px;overflow:hidden}.fill{height:100%;background:#55d98b;width:100%}
+#mission{position:absolute;right:10px;top:10px;width:min(205px,45vw);font-size:12px}
+#toast{position:absolute;left:50%;top:25%;transform:translateX(-50%);font-weight:700;background:#071018dd;padding:9px 14px;border-radius:20px;opacity:0;transition:opacity .2s}
+#bottom{position:absolute;bottom:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:end}
+#stick{width:116px;height:116px;border-radius:50%;background:#ffffff20;border:2px solid #ffffff55;pointer-events:auto;position:relative;touch-action:none}
+#nub{position:absolute;width:45px;height:45px;border-radius:50%;background:#ffffff9c;left:34px;top:34px}
+#actions{display:grid;grid-template-columns:repeat(2,64px);gap:8px;pointer-events:auto}
+button{border:1px solid #ffffff55;background:#14232ddd;color:white;border-radius:12px;padding:11px 5px;font-weight:700;font-size:11px;touch-action: manipulation}
+button:active{background:#287b58}#help{position:absolute;bottom:142px;left:10px;font-size:10px;opacity:.8}
+#menu{position:fixed;inset:0;background:linear-gradient(#071018dd,#071018f2);display:flex;align-items:center;justify-content:center;padding:18px}
+#card{max-width:460px;width:100%;background:#15232b;border:1px solid #5c7882;border-radius:20px;padding:22px;box-shadow:0 15px 60px #000}
+h1{margin:0 0 6px;font-size:29px;letter-spacing:2px}p{color:#c5d2d7;font-size:13px;line-height:1.5}
+#start{width:100%;font-size:15px;padding:14px;background:#20734e;margin-top:10px}
+#inventory{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(300px,85vw);display:none;pointer-events:auto}
+.small{font-size:11px;color:#b7c6cc}
+@media(min-width:800px){#stick{width:130px;height:130px}#nub{left:40px;top:40px}#actions{grid-template-columns:repeat(4,70px)}}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div id="top">
+  <div class="panel stat">❤️ Health <b id="healthN">100</b><div class="bar"><div class="fill" id="health"></div></div></div>
+  <div class="panel stat">🍖 Food <b id="foodN">100</b><div class="bar"><div class="fill" id="food"></div></div></div>
+  <div class="panel stat">💧 Water <b id="waterN">100</b><div class="bar"><div class="fill" id="water"></div></div></div>
+  <div class="panel stat">🪵 Wood <b id="woodN">0</b> · 🪨 Stone <b id="stoneN">0</b></div>
+ </div>
+ <div id="mission" class="panel"><b>📍 SURVIVAL TASK</b><div id="task">Find supplies near the camp.</div><div class="small" id="day">Day 1 · 08:00</div></div>
+ <div id="toast"></div>
+ <div id="help">Drag left control to move · Explore the island</div>
+ <div id="bottom"><div id="stick"><div id="nub"></div></div><div id="actions">
+  <button id="gather">GATHER</button><button id="use">USE / ENTER</button><button id="map">MAP</button><button id="save">SAVE</button>
+ </div></div>
+ <div id="inventory" class="panel"><b>🎒 SURVIVAL PACK</b><p id="invtext">Empty</p><button id="closeInv">CLOSE</button></div>
+</div>
+<div id="menu"><div id="card"><div class="small">OPEN-WORLD SURVIVAL · MOBILE WEB DEMO</div><h1>WILDLANDS</h1><b style="color:#8fe5ae">SURVIVE THE LOST ISLAND</b><p>Explore a large island, collect resources, complete missions, discover cabins and shops, and drive the abandoned jeep. Watch your health, food and water.</p><p class="small">This build saves progress on this device. Online multiplayer needs a hosted game server, so it is not active in this offline prototype.</p><button id="start">START SURVIVING</button><p class="small">Best played in landscape mode. Internet connection is needed to load the 3D engine the first time.</p></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/three.min.js"></script>
+<script>
+(()=> {
+const $=id=>document.getElementById(id);
+let scene,camera,renderer,player,car,clock,keys={},joy={x:0,y:0},health=100,food=100,water=100,wood=0,stone=0,dayTime=8,driving=false,mission=0,objects=[],trees=[],rocks=[],houses=[],lastToast=0;
+const saved=()=>({x:player.position.x,z:player.position.z,health,food,water,wood,stone,mission});
+function toast(s){$('toast').textContent=s;$('toast').style.opacity=1;clearTimeout(lastToast);lastToast=setTimeout(()=>$('toast').style.opacity=0,1900)}
+function mat(c,rough=1){return new THREE.MeshStandardMaterial({color:c,roughness:rough})}
+function box(x,y,z,color,sx=1,sy=1,sz=1){let o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));o.position.set(x,y,z);scene.add(o);return o}
+function makeTree(x,z){let g=new THREE.Group();let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.25,2,7),mat(0x65452d));trunk.position.y=1;g.add(trunk);let crown=new THREE.Mesh(new THREE.ConeGeometry(1.25,3,7),mat(0x285b38));crown.position.y=3;g.add(crown);g.position.set(x,0,z);scene.add(g);trees.push(g)}
+function makeHouse(x,z){let g=new THREE.Group();let base=new THREE.Mesh(new THREE.BoxGeometry(5,3.2,4),mat(0x9a7954));base.position.y=1.6;g.add(base);let roof=new THREE.Mesh(new THREE.ConeGeometry(3.8,2.2,4),mat(0x49372d));roof.rotation.y=Math.PI/4;roof.position.y=4.1;g.add(roof);let door=new THREE.Mesh(new THREE.BoxGeometry(.9,1.8,.12),mat(0x38251b));door.position.set(0,.9,2.06);g.add(door);g.position.set(x,0,z);scene.add(g);houses.push(g)}
+function init(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x91b8c4);scene.fog=new THREE.Fog(0x91b8c4,35,135);
+ camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,300);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;document.body.appendChild(renderer.domElement);
+ scene.add(new THREE.HemisphereLight(0xc9e5ff,0x34452c,1.7));let sun=new THREE.DirectionalLight(0xffe0b0,2.3);sun.position.set(-30,55,25);sun.castShadow=true;scene.add(sun);
+ let ground=new THREE.Mesh(new THREE.PlaneGeometry(220,220),mat(0x55794a));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+ // shoreline ring and water
+ let sea=new THREE.Mesh(new THREE.PlaneGeometry(500,500),mat(0x28677c,.35));sea.rotation.x=-Math.PI/2;sea.position.y=-.18;scene.add(sea);
+ // winding dirt paths
+ for(let i=0;i<4;i++){let path=new THREE.Mesh(new THREE.PlaneGeometry(5,150),mat(0x9b8058));path.rotation.x=-Math.PI/2;path.rotation.z=i*.78;path.position.y=.015;scene.add(path)}
+ for(let i=0;i<90;i++){let a=Math.random()*Math.PI*2,r=12+Math.random()*92;makeTree(Math.cos(a)*r,Math.sin(a)*r)}
+ for(let i=0;i<10;i++){let a=i*Math.PI*2/10;let x=Math.cos(a)*(20+Math.random()*55),z=Math.sin(a)*(20+Math.random()*55);let rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1+Math.random()*1.4,0),mat(0x777d78));rock.position.set(x,.7,z);rock.scale.y=.7;scene.add(rock);rocks.push(rock)}
+ makeHouse(10,-12);makeHouse(-32,24);makeHouse(43,18);
+ // player
+ player=new THREE.Group();let body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.9,4,8),mat(0x314f48));body.position.y=1.15;player.add(body);let head=new THREE.Mesh(new THREE.SphereGeometry(.34,12,10),mat(0xc79570));head.position.y=2;player.add(head);scene.add(player);player.position.set(0,0,0);
+ // jeep
+ car=new THREE.Group();let chassis=new THREE.Mesh(new THREE.BoxGeometry(2.5,.65,4),mat(0x536b38));chassis.position.y=.9;car.add(chassis);let cabin=new THREE.Mesh(new THREE.BoxGeometry(2.1,1,1.8),mat(0x334b3e));cabin.position.set(0,1.65,-.25);car.add(cabin);for(let x of [-1.25,1.25])for(let z of [-1.3,1.3]){let w=new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,.3,14),mat(0x17191a));w.rotation.z=Math.PI/2;w.position.set(x,.55,z);car.add(w)}car.position.set(5,0,5);scene.add(car);
+ clock=new THREE.Clock();window.addEventListener('resize',resize);animate();
+}
+function resize(){if(!camera)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+function animate(){requestAnimationFrame(animate);if(!scene)return;let dt=Math.min(clock.getDelta(),.04);dayTime+=dt*.035;if(dayTime>=24)dayTime=0;
+ let dx=joy.x+(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0),dz=joy.y+(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0);let len=Math.hypot(dx,dz);if(len>1){dx/=len;dz/=len}
+ if(driving){car.position.x+=dx*dt*13;car.position.z+=dz*dt*13;player.position.copy(car.position)}else{player.position.x+=dx*dt*6;player.position.z+=dz*dt*6}
+ player.position.x=THREE.MathUtils.clamp(player.position.x,-100,100);player.position.z=THREE.MathUtils.clamp(player.position.z,-100,100);
+ let target=driving?car.position:player.position;camera.position.lerp(new THREE.Vector3(target.x+0,target.y+9,target.z+13),.09);camera.lookAt(target.x,target.y+1,target.z);
+ let night=Math.max(0,Math.sin((dayTime-6)/24*Math.PI*2)*-.45);scene.background.setHSL(.55,.25,.72-night*.4);scene.fog.color.copy(scene.background);
+ food=Math.max(0,food-dt*.09);water=Math.max(0,water-dt*.13);if(food===0||water===0)health=Math.max(1,health-dt*.8);
+ updateHud();renderer.render(scene,camera);
+}
+function updateHud(){for(let [id,v] of [['health',health],['food',food],['water',water]]){$(id).style.width=v+'%';$(id+'N').textContent=Math.round(v)}$('woodN').textContent=wood;$('stoneN').textContent=stone;$('day').textContent='Day 1 · '+String(Math.floor(dayTime)).padStart(2,'0')+':'+String(Math.floor((dayTime%1)*60)).padStart(2,'0');}
+function near(a,b,d){return a.position.distanceTo(b.position)<d}
+function gather(){if(!player)return;let t=trees.find(o=>near(player,o,4));let r=rocks.find(o=>near(player,o,4));if(t){wood+=3;toast('Collected 3 wood');if(mission===0&&wood>=6){mission=1;$('task').textContent='Collect 4 stones from the rocky area.';toast('Mission complete: Wood collected!')}}else if(r){stone+=2;toast('Collected 2 stones');if(mission===1&&stone>=4){mission=2;$('task').textContent='Find the small shop near the road.';toast('Mission complete: Stone collected!')}}else toast('Move closer to a tree or rock.')}
+function use(){if(!player)return;if(!driving&&near(player,car,4)){driving=true;toast('Jeep entered · Use again to exit');return}if(driving){driving=false;player.position.x+=2;toast('Exited jeep');return}let h=houses.find(o=>near(player,o,7));if(h){health=Math.min(100,health+20);food=Math.min(100,food+15);water=Math.min(100,water+15);toast('Cabin rest: health and supplies restored');return}if(Math.hypot(player.position.x+32,player.position.z-24)<10){food=Math.min(100,food+35);water=Math.min(100,water+35);toast('Shop supplies purchased (free demo)');return}toast('Nothing nearby. Try a cabin, shop or jeep.')}
+function save(){if(!player)return;localStorage.setItem('wildlands-save',JSON.stringify(saved()));toast('Progress saved on this device!')}
+function load(){try{let s=JSON.parse(localStorage.getItem('wildlands-save'));if(s){player.position.set(s.x,0,s.z);health=s.health;food=s.food;water=s.water;wood=s.wood;stone=s.stone;mission=s.mission;toast('Saved progress loaded')}}catch(e){}}
+$('start').onclick=()=>{$('menu').style.display='none';if(!scene){init();load()}};
+$('gather').onclick=gather;$('use').onclick=use;$('save').onclick=save;
+$('map').onclick=()=>{ $('inventory').style.display='block';$('invtext').innerHTML='Wood: '+wood+'<br>Stone: '+stone+'<br>Vehicle: '+(driving?'Driving':'Jeep parked at camp')+'<br>Mission: '+$('task').textContent+'<br><br>Island centre: camp · North-east: cabin · South-east: shop';};
+$('closeInv').onclick=()=>$('inventory').style.display='none';
+window.addEventListener('keydown',e=>{keys[e.key]=true});window.addEventListener('keyup',e=>{keys[e.key]=false});
+const stick=$('stick'),nub=$('nub');let active=false;
+function joyMove(e){let r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=e.clientX-cx,dy=e.clientY-cy,m=Math.min(40,Math.hypot(dx,dy)),a=Math.atan2(dy,dx);joy.x=Math.cos(a)*m/40;joy.y=Math.sin(a)*m/40;nub.style.left=(r.width/2-22+joy.x*30)+'px';nub.style.top=(r.height/2-22+joy.y*30)+'px'}
+stick.addEventListener('pointerdown',e=>{active=true;stick.setPointerCapture(e.pointerId);joyMove(e)});stick.addEventListener('pointermove',e=>{if(active)joyMove(e)});function release(){active=false;joy.x=joy.y=0;nub.style.left='34px';nub.style.top='34px'}stick.addEventListener('pointerup',release);stick.addEventListener('pointercancel',release);
+})();
+</script>
+</body></html>
