@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101820"><title>WILDLANDS: GTA City Edition</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;color:#fff;font-family:system-ui,Arial}canvas{display:block;width:100%;height:100%;touch-action:none;position:relative;z-index:0}
+#hud{position:fixed;inset:0;z-index:1000;pointer-events:none;text-shadow:0 2px 4px #000}
+.panel{background:#071018c9;border:1px solid #ffffff25;border-radius:12px;padding:9px 12px;backdrop-filter:blur(5px)}
+#top{position:absolute;left:10px;top:10px;display:flex;gap:7px;flex-wrap:wrap;max-width:72%}.stat{font-size:12px;min-width:82px}.bar{height:6px;background:#34414a;border-radius:9px;margin-top:4px;overflow:hidden}.fill{height:100%;background:#55d98b;width:100%}
+#mission{position:absolute;right:10px;top:10px;width:min(205px,45vw);font-size:12px}
+#toast{position:absolute;left:50%;top:25%;transform:translateX(-50%);font-weight:700;background:#071018dd;padding:9px 14px;border-radius:20px;opacity:0;transition:opacity .2s}
+#bottom{position:absolute;pointer-events:auto;touch-action:none;z-index:1001;bottom:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:end}
+#stick{touch-action:none;-webkit-tap-highlight-color:transparent;pointer-events:auto;width:116px;min-width:116px;flex:0 0 116px;height:116px;border-radius:50%;background:#ffffff20;border:2px solid #ffffff55;pointer-events:auto;position:relative;touch-action:none;z-index:21;user-select:none;-webkit-user-select:none}
+#nub{position:absolute;width:45px;height:45px;border-radius:50%;background:#ffffff9c;left:35px;top:35px;pointer-events:none}
+#actions{display:grid;grid-template-columns:repeat(2,64px);gap:8px;pointer-events:auto}
+button{border:1px solid #ffffff55;background:#14232ddd;color:white;border-radius:12px;padding:11px 5px;font-weight:700;font-size:11px;touch-action: manipulation}
+button:active{background:#287b58}#help{position:absolute;bottom:142px;left:10px;font-size:10px;opacity:.8}
+#menu{position:fixed;inset:0;background:linear-gradient(#071018dd,#071018f2);display:flex;align-items:center;justify-content:center;padding:18px}
+#card{max-width:460px;width:100%;background:#15232b;border:1px solid #5c7882;border-radius:20px;padding:22px;box-shadow:0 15px 60px #000}
+h1{margin:0 0 6px;font-size:29px;letter-spacing:2px}p{color:#c5d2d7;font-size:13px;line-height:1.5}
+#start{width:100%;font-size:15px;padding:14px;background:#20734e;margin-top:10px}
+#inventory{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(300px,85vw);display:none;pointer-events:auto}
+.small{font-size:11px;color:#b7c6cc}
+@media(min-width:800px){#stick{width:130px;height:130px}#nub{left:40px;top:40px}#actions{grid-template-columns:repeat(4,70px)}}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div id="top">
+  <div class="panel stat">❤️ Health <b id="healthN">100</b><div class="bar"><div class="fill" id="health"></div></div></div>
+  <div class="panel stat">🍖 Food <b id="foodN">100</b><div class="bar"><div class="fill" id="food"></div></div></div>
+  <div class="panel stat">💧 Water <b id="waterN">100</b><div class="bar"><div class="fill" id="water"></div></div></div>
+  <div class="panel stat">🪵 Wood <b id="woodN">0</b> · 🪨 Stone <b id="stoneN">0</b></div>
+ </div>
+ <div id="mission" class="panel"><b>📍 SURVIVAL TASK</b><div id="task">Find supplies near the camp.</div><div class="small" id="day">Day 1 · 08:00</div></div>
+ <div id="toast"></div>
+ <div id="help">Left joystick: move / steer jeep · Drag right side: 360° camera · Explore the city</div>
+ <div id="bottom"><div id="stick"><div id="nub"></div></div><div id="actions">
+  <button id="gather">GATHER</button><button id="use">USE / ENTER</button><button id="map">MAP</button><button id="save">SAVE</button>
+ </div></div>
+ <div id="inventory" class="panel"><b>🎒 SURVIVAL PACK</b><p id="invtext">Empty</p><button id="closeInv">CLOSE</button></div>
+</div>
+<div id="menu"><div id="card"><div class="small">OPEN-WORLD CITY · MOBILE 3D EDITION</div><h1>WILDLANDS</h1><b style="color:#8fe5ae">EXPLORE THE OPEN CITY</b><p>Explore an expanded open-world prototype with a detailed survivor, city blocks, village fields, distant mountains, forest paths, pedestrians and a driveable SUV. Walk around, enter the vehicle, explore the streets and rotate the third-person camera 360°.</p><p class="small">This is an enhanced mobile 3D prototype. Progress saves on this device. NPCs and traffic are local; online multiplayer is not active yet.</p><button id="start">START SURVIVING</button><p class="small">Best played in landscape mode. Internet connection is needed to load the 3D engine the first time.</p></div></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"
+ onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/three.min.js';"></script>
+<script>
+(()=> {
+const $=id=>document.getElementById(id);
+let scene,camera,renderer,player,car,clock,keys={},joy={x:0,y:0},health=100,food=100,water=100,wood=0,stone=0,dayTime=8,driving=false,mission=0,objects=[],trees=[],rocks=[],houses=[],buildings=[],npcs=[],lastToast=0,cameraYaw=0,cameraPitch=.32,cameraDistance=8.5,camDrag=false,lastPointer={x:0,y:0},carSpeed=0;
+const saved=()=>({x:player.position.x,z:player.position.z,health,food,water,wood,stone,mission});
+function toast(s){$('toast').textContent=s;$('toast').style.opacity=1;clearTimeout(lastToast);lastToast=setTimeout(()=>$('toast').style.opacity=0,1900)}
+function mat(c,rough=1){return new THREE.MeshStandardMaterial({color:c,roughness:rough})}
+function box(x,y,z,color,sx=1,sy=1,sz=1){let o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));o.position.set(x,y,z);scene.add(o);return o}
+function makeTree(x,z){let g=new THREE.Group();let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.25,2,7),mat(0x65452d));trunk.position.y=1;g.add(trunk);let crown=new THREE.Mesh(new THREE.ConeGeometry(1.25,3,7),mat(0x285b38));crown.position.y=3;g.add(crown);g.position.set(x,0,z);scene.add(g);trees.push(g)}
+function makeHouse(x,z){let g=new THREE.Group();let base=new THREE.Mesh(new THREE.BoxGeometry(5,3.2,4),mat(0x9a7954));base.position.y=1.6;g.add(base);let roof=new THREE.Mesh(new THREE.ConeGeometry(3.8,2.2,4),mat(0x49372d));roof.rotation.y=Math.PI/4;roof.position.y=4.1;g.add(roof);let door=new THREE.Mesh(new THREE.BoxGeometry(.9,1.8,.12),mat(0x38251b));door.position.set(0,.9,2.06);g.add(door);g.position.set(x,0,z);scene.add(g);houses.push(g)}
+
+function makeBuilding(x,z,w=8,h=7,d=8,color=0x9b9b91){
+ let g=new THREE.Group();
+ let body=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color));body.position.y=h/2;body.castShadow=true;body.receiveShadow=true;g.add(body);
+ let roof=new THREE.Mesh(new THREE.BoxGeometry(w+.35,.35,d+.35),mat(0x454b50));roof.position.y=h+.17;g.add(roof);
+ const glass=new THREE.MeshStandardMaterial({color:0x6f9eae,roughness:.22,metalness:.25});
+ for(let yy=1.5;yy<h-0.5;yy+=2.1)for(let xx=-w/2+1.2;xx<w/2-.5;xx+=2.2){
+   let win=new THREE.Mesh(new THREE.BoxGeometry(.95,.85,.08),glass);win.position.set(xx,yy,d/2+.045);g.add(win);
+   let sideWin=new THREE.Mesh(new THREE.BoxGeometry(.08,.85,.95),glass);sideWin.position.set(w/2+.045,yy,xx/(w/2)*d*.34);g.add(sideWin);
+ }
+ let sign=new THREE.Mesh(new THREE.BoxGeometry(Math.min(w*.72,5),.42,.12),mat(0x273b43));sign.position.set(0,h*.68,d/2+.09);g.add(sign);
+ let door=new THREE.Mesh(new THREE.BoxGeometry(1,2,.12),mat(0x493326));door.position.set(0,1,d/2+.07);g.add(door);
+ // Storefront glazing, ledges and roof equipment give each block a less box-like silhouette.
+ const shopGlass=new THREE.Mesh(new THREE.BoxGeometry(Math.min(w*.62,4.8),1.25,.09),new THREE.MeshStandardMaterial({color:0x274b59,metalness:.28,roughness:.18}));shopGlass.position.set(0,1.05,d/2+.13);g.add(shopGlass);
+ const ledge=new THREE.Mesh(new THREE.BoxGeometry(w+.55,.16,d+.55),mat(0x62676a));ledge.position.y=Math.max(3,h*.48);g.add(ledge);
+ const tank=new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,.8,12),mat(0x59666b));tank.position.set(w*.27,h+.72,-d*.2);g.add(tank);
+ const vent=new THREE.Mesh(new THREE.BoxGeometry(1.1,.55,.8),mat(0x555b5c));vent.position.set(-w*.25,h+.45,d*.18);g.add(vent);
+ g.position.set(x,0,z);scene.add(g);buildings.push(g);
+}
+function makeNPC(x,z,index){
+ const g=new THREE.Group();const skin=mat(0xb98260),shirt=mat([0x496b86,0x8a5548,0x687c4b,0x75628e][index%4]),pants=mat(0x343941),hair=mat(0x25201c);
+ function piece(geo,m,a,b,c){let o=new THREE.Mesh(geo,m);o.position.set(a,b,c);o.castShadow=true;g.add(o);return o;}
+ piece(new THREE.CapsuleGeometry(.27,.48,4,8),shirt,0,1.05,0);
+ piece(new THREE.SphereGeometry(.22,14,12),skin,0,1.72,0);
+ piece(new THREE.SphereGeometry(.225,12,10,0,Math.PI*2,0,Math.PI*.55),hair,0,1.82,0);
+ for(let side of [-1,1]){piece(new THREE.CapsuleGeometry(.09,.36,3,7),shirt,side*.34,1.13,0);piece(new THREE.CapsuleGeometry(.12,.42,3,7),pants,side*.13,.43,0);}
+ g.position.set(x,0,z);scene.add(g);npcs.push({group:g,origin:new THREE.Vector3(x,0,z),phase:index*1.7,speed:.45+index%3*.12});
+}
+
+function init(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x9bb9c8);scene.fog=new THREE.Fog(0x9bb9c8,150,560);
+ camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,300);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=true;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.18;document.body.appendChild(renderer.domElement);
+ // Attach camera controls only after renderer exists; ignore touches on the HUD joystick/buttons.
+ renderer.domElement.addEventListener('pointerdown',e=>{if(e.clientX<innerWidth*.42 && e.clientY>innerHeight*.55)return;camDrag=true;lastPointer.x=e.clientX;lastPointer.y=e.clientY;renderer.domElement.setPointerCapture(e.pointerId)});
+ renderer.domElement.addEventListener('pointermove',e=>{if(!camDrag)return;let dx=e.clientX-lastPointer.x,dy=e.clientY-lastPointer.y;lastPointer.x=e.clientX;lastPointer.y=e.clientY;cameraYaw-=dx*.006;cameraPitch=THREE.MathUtils.clamp(cameraPitch+dy*.004,.12,1.05)});
+ const stopCamDrag=()=>{camDrag=false};renderer.domElement.addEventListener('pointerup',stopCamDrag);renderer.domElement.addEventListener('pointercancel',stopCamDrag);
+ scene.add(new THREE.HemisphereLight(0xdceeff,0x34452c,1.35));let sun=new THREE.DirectionalLight(0xffe5c2,2.8);sun.position.set(-30,55,25);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);sun.shadow.camera.left=-80;sun.shadow.camera.right=80;sun.shadow.camera.top=80;sun.shadow.camera.bottom=-80;scene.add(sun);
+ let ground=new THREE.Mesh(new THREE.PlaneGeometry(520,520),mat(0x55794a));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+ // shoreline ring and water
+ let sea=new THREE.Mesh(new THREE.PlaneGeometry(900,900),mat(0x28677c,.35));sea.rotation.x=-Math.PI/2;sea.position.y=-.18;scene.add(sea);
+ // winding dirt paths
+ for(let i=0;i<4;i++){let path=new THREE.Mesh(new THREE.PlaneGeometry(5,150),mat(0x9b8058));path.rotation.x=-Math.PI/2;path.rotation.z=i*.78;path.position.y=.015;scene.add(path)}
+ // Urban street grid: asphalt, lane markings, sidewalks and street lamps.
+ const asphalt=mat(0x30363a,.96), sidewalk=mat(0x9a9b95), lineMat=mat(0xd8d2b5);
+ for(let k=-2;k<=2;k++){
+   let road=new THREE.Mesh(new THREE.PlaneGeometry(18,260),asphalt);road.rotation.x=-Math.PI/2;road.position.set(k*34,.025,-35);scene.add(road);
+   let road2=new THREE.Mesh(new THREE.PlaneGeometry(260,18),asphalt);road2.rotation.x=-Math.PI/2;road2.position.set(0,.026,k*34-35);scene.add(road2);
+   for(let q=-5;q<=5;q++){
+     let dash=new THREE.Mesh(new THREE.PlaneGeometry(.22,5),lineMat);dash.rotation.x=-Math.PI/2;dash.position.set(k*34,.04,q*22-35);scene.add(dash);
+     let dash2=new THREE.Mesh(new THREE.PlaneGeometry(5,.22),lineMat);dash2.rotation.x=-Math.PI/2;dash2.position.set(q*22,.041,k*34-35);scene.add(dash2);
+   }
+   for(let side of [-1,1]){
+     let walk=new THREE.Mesh(new THREE.PlaneGeometry(3,260),sidewalk);walk.rotation.x=-Math.PI/2;walk.position.set(k*34+side*10.5,.035,-35);scene.add(walk);
+     let walk2=new THREE.Mesh(new THREE.PlaneGeometry(260,3),sidewalk);walk2.rotation.x=-Math.PI/2;walk2.position.set(0,.036,k*34-35+side*10.5);scene.add(walk2);
+   }
+ }
+ function streetLamp(x,z){let g=new THREE.Group();let pole=new THREE.Mesh(new THREE.CylinderGeometry(.09,.13,5,8),mat(0x343b40));pole.position.y=2.5;g.add(pole);let arm=new THREE.Mesh(new THREE.BoxGeometry(.9,.09,.1),mat(0x343b40));arm.position.set(.38,4.8,0);g.add(arm);let bulb=new THREE.Mesh(new THREE.SphereGeometry(.18,10,8),new THREE.MeshStandardMaterial({color:0xffe6a8,emissive:0xffbd55,emissiveIntensity:.5}));bulb.position.set(.78,4.7,0);g.add(bulb);g.position.set(x,0,z);scene.add(g)}
+ for(let x=-75;x<=75;x+=34)for(let z=-115;z<=45;z+=42){streetLamp(x+11,z+11)}
+ for(let i=0;i<300;i++){let a=Math.random()*Math.PI*2,r=18+Math.random()*225;makeTree(Math.cos(a)*r,Math.sin(a)*r)}
+ for(let i=0;i<34;i++){let a=i*Math.PI*2/34;let x=Math.cos(a)*(25+Math.random()*185),z=Math.sin(a)*(25+Math.random()*185);let rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1+Math.random()*1.4,0),mat(0x777d78));rock.position.set(x,.7,z);rock.scale.y=.7;scene.add(rock);rocks.push(rock)}
+ makeHouse(10,-12);makeHouse(-32,24);makeHouse(43,18);
+ // Small town district with several enterable-looking exterior buildings
+ makeBuilding(-15,-42,9,8,8,0x9b8065);makeBuilding(0,-45,11,12,9,0x87939a);makeBuilding(17,-43,8,7,8,0xb2a184);
+ makeBuilding(-18,-60,8,10,8,0x8d9690);makeBuilding(0,-62,12,15,10,0x9b9b91);makeBuilding(20,-60,9,9,8,0x9b8065);
+ makeBuilding(-35,-43,7,6,7,0xb19b7a);makeBuilding(36,-44,8,8,8,0x858b91);
+ // Extra city blocks around the main avenues
+ for(let i=0;i<18;i++){let x=(i%6-2.5)*34+((i%2)*5),z=-112+Math.floor(i/6)*34;let w=9+(i%3)*2,h=9+(i%5)*3,d=8+(i%2)*3;makeBuilding(x,z,w,h,d,[0x9b9b91,0x8b969b,0xb0a18c,0x7e898d][i%4]);}
+ // Distant mountain ridges and forested foothills frame the open world.
+ const mountainMat=[mat(0x56645a),mat(0x687466),mat(0x4b5c53)];
+ for(let i=0;i<26;i++){
+   const a=i/26*Math.PI*2, radius=225+(i%4)*9, height=24+(i%7)*5;
+   const mountain=new THREE.Mesh(new THREE.ConeGeometry(18+(i%5)*5,height,7),mountainMat[i%3]);
+   mountain.position.set(Math.cos(a)*radius,height*.46,Math.sin(a)*radius);mountain.rotation.y=a*.4;mountain.castShadow=true;scene.add(mountain);
+   const foothill=new THREE.Mesh(new THREE.SphereGeometry(1,10,8),mat(0x435d43));foothill.scale.set(22,7,18);foothill.position.set(Math.cos(a)*(radius-12),2,Math.sin(a)*(radius-12));scene.add(foothill);
+ }
+ // Commercial avenue details: lamp glow, shop signs and road-side planters.
+ const signColors=[0xffa34c,0x5ac7df,0xff5b9a,0x9be36b];
+ for(let i=0;i<16;i++){
+   const x=-82+(i%8)*23,z=-76-Math.floor(i/8)*37;
+   const sign=new THREE.Mesh(new THREE.BoxGeometry(3.8,.72,.16),new THREE.MeshStandardMaterial({color:0x182b38,emissive:signColors[i%4],emissiveIntensity:.34,roughness:.45}));
+   sign.position.set(x,5+(i%3),z+4.2);scene.add(sign);
+   const planter=new THREE.Mesh(new THREE.BoxGeometry(1.8,.55,1.1),mat(0x6b6252));planter.position.set(x+5,.28,z+7);scene.add(planter);
+   const shrub=new THREE.Mesh(new THREE.SphereGeometry(.72,10,8),mat(0x356846));shrub.position.set(x+5,.92,z+7);shrub.scale.y=.72;scene.add(shrub);
+ }
+ // Rural village edge: scattered farm plots, fences and a small water tank.
+ for(let i=0;i<7;i++){
+   const x=92+i*13,z=42+(i%3)*17;
+   const field=new THREE.Mesh(new THREE.PlaneGeometry(10,8),mat(i%2?0x667d3e:0x887747));field.rotation.x=-Math.PI/2;field.position.set(x,.025,z);scene.add(field);
+   for(let j=0;j<5;j++){const crop=new THREE.Mesh(new THREE.CylinderGeometry(.035,.06,.65,5),mat(0x9a9a4d));crop.position.set(x-4+j*2,.34,z);scene.add(crop);}
+ }
+ const waterTower=new THREE.Group();
+ const towerLeg=new THREE.Mesh(new THREE.CylinderGeometry(.16,.2,5,8),mat(0x555d60));towerLeg.position.y=2.5;waterTower.add(towerLeg);
+ const tankTop=new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.5,1.4,12),mat(0x477b91));tankTop.position.y=5.5;waterTower.add(tankTop);waterTower.position.set(118,0,70);scene.add(waterTower);
+ // Pedestrians wandering around the town and camp
+ for(let i=0;i<12;i++){let a=i*Math.PI*2/12;makeNPC(-2+Math.cos(a)*(18+Math.random()*12),-52+Math.sin(a)*(12+Math.random()*9),i)}
+ for(let i=0;i<5;i++)makeNPC(-28+Math.random()*16,18+Math.random()*15,i+12);
+ // Detailed human survivor: hair, face, jacket, hands, fingers, trousers and boots
+ player=new THREE.Group();
+ const skin=mat(0xb87954), hair=mat(0x211b18), jacket=mat(0x344e43), shirt=mat(0xc4b99b), pants=mat(0x343b42), boots=mat(0x201e1b), dark=mat(0x171717);
+ function part(parent,geo,material,x,y,z){const m=new THREE.Mesh(geo,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
+ // torso and layered outdoor clothing
+ part(player,new THREE.CapsuleGeometry(.39,.78,6,12),jacket,0,1.22,0);
+ part(player,new THREE.BoxGeometry(.34,.42,.12),shirt,0,1.35,-.345);
+ part(player,new THREE.BoxGeometry(.09,.55,.08),mat(0x9b865e),-.19,1.22,-.34);
+ // neck and detailed head
+ part(player,new THREE.CylinderGeometry(.13,.15,.2,12),skin,0,1.82,0);
+ const head=part(player,new THREE.SphereGeometry(.32,24,20),skin,0,2.12,-.015);head.scale.set(.88,1.08,.9);
+ // hair cap, back hair and fringe
+ const cap=part(player,new THREE.SphereGeometry(.33,20,14,0,Math.PI*2,0,Math.PI*.58),hair,0,2.27,.005);cap.scale.set(1.02,.82,1.02);
+ part(player,new THREE.SphereGeometry(.22,16,12),hair,0,2.08,.20).scale.set(1,.95,.62);
+ part(player,new THREE.BoxGeometry(.36,.10,.16),hair,0,2.34,-.22);
+ // ears, eyes, brows, nose and mouth on front (-Z)
+ for(const x of [-.29,.29]) part(player,new THREE.SphereGeometry(.065,10,8),skin,x,2.12,-.005);
+ for(const x of [-.115,.115]){part(player,new THREE.SphereGeometry(.035,10,8),dark,x,2.16,-.292);part(player,new THREE.BoxGeometry(.09,.025,.025),hair,x,2.22,-.29)}
+ part(player,new THREE.ConeGeometry(.045,.12,8),skin,0,2.08,-.31).rotation.x=-Math.PI/2;
+ part(player,new THREE.BoxGeometry(.11,.025,.025),mat(0x603b32),0,1.99,-.29);
+ // Survivor backpack, shoulder straps and utility belt add a recognizable human silhouette.
+ const pack=part(player,new THREE.BoxGeometry(.58,.78,.28),mat(0x554a35),0,1.28,.34);pack.rotation.x=-.08;
+ for(const side of [-1,1]){
+   const strap=part(player,new THREE.BoxGeometry(.09,.66,.08),mat(0x8b7951),side*.29,1.39,-.015);strap.rotation.z=side*.12;
+   part(player,new THREE.BoxGeometry(.13,.16,.12),mat(0x252b2a),side*.25,.91,-.04);
+ }
+ part(player,new THREE.BoxGeometry(.78,.12,.48),mat(0x4b4539),0,.83,0);
+ // Jacket front pockets and zipper.
+ for(const side of [-1,1])part(player,new THREE.BoxGeometry(.19,.22,.035),mat(0x263c34),side*.22,1.15,-.36);
+ part(player,new THREE.BoxGeometry(.025,.65,.025),mat(0xb9a77c),0,1.25,-.397);
+ // articulated arms with visible palms and five small fingers
+ const limbs={arms:[],legs:[]};
+ for(const side of [-1,1]){
+   const arm=new THREE.Group();arm.position.set(side*.48,1.58,0);player.add(arm);limbs.arms.push({node:arm,side});
+   part(arm,new THREE.CapsuleGeometry(.115,.38,4,10),jacket,0,-.27,0);
+   const fore=new THREE.Group();fore.position.set(0,-.48,0);arm.add(fore);
+   part(fore,new THREE.CapsuleGeometry(.085,.34,4,10),skin,0,-.22,-.005);
+   part(fore,new THREE.SphereGeometry(.105,12,10),skin,0,-.46,-.025);
+   for(let f=0;f<4;f++)part(fore,new THREE.CapsuleGeometry(.022,.085,3,6),skin,(f-1.5)*.045,-.535,-.045);
+   part(fore,new THREE.CapsuleGeometry(.023,.07,3,6),skin,side*.12,-.47,-.015).rotation.z=side*.65;
+   const leg=new THREE.Group();leg.position.set(side*.20,.82,0);player.add(leg);limbs.legs.push({node:leg,side});
+   part(leg,new THREE.CapsuleGeometry(.15,.48,4,10),pants,0,-.30,0);
+   part(leg,new THREE.BoxGeometry(.25,.16,.42),boots,0,-.64,-.08);
+ }
+ player.userData.limbs=limbs;scene.add(player);player.position.set(0,0,0);
+ // jeep
+ car=new THREE.Group();let chassis=new THREE.Mesh(new THREE.BoxGeometry(2.5,.65,4),mat(0x536b38,.55));chassis.position.y=.9;chassis.castShadow=true;car.add(chassis);let cabin=new THREE.Mesh(new THREE.BoxGeometry(2.1,1,1.8),new THREE.MeshStandardMaterial({color:0x263d3b,roughness:.24,metalness:.25}));cabin.position.set(0,1.65,-.25);cabin.castShadow=true;car.add(cabin);let windshield=new THREE.Mesh(new THREE.BoxGeometry(1.82,.68,.06),new THREE.MeshStandardMaterial({color:0x9ab9c2,roughness:.12,metalness:.35,transparent:true,opacity:.72}));windshield.position.set(0,1.72,-1.17);car.add(windshield);let bumper=new THREE.Mesh(new THREE.BoxGeometry(2.55,.22,.18),mat(0x252a2b,.6));bumper.position.set(0,.62,-2.05);car.add(bumper);for(let x of [-1.25,1.25])for(let z of [-1.3,1.3]){let w=new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,.3,18),mat(0x17191a));w.rotation.z=Math.PI/2;w.position.set(x,.55,z);car.add(w);let hub=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.31,12),mat(0x9a9fa0,.35));hub.rotation.z=Math.PI/2;hub.position.set(x*1.001,.55,z);car.add(hub)}car.position.set(5,0,5);scene.add(car);
+ clock=new THREE.Clock();window.addEventListener('resize',resize);animate();
+}
+function resize(){if(!camera)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+function animate(){requestAnimationFrame(animate);if(!scene)return;let dt=Math.min(clock.getDelta(),.04);dayTime+=dt*.035;if(dayTime>=24)dayTime=0;
+ let rawX=joy.x+(keys.ArrowRight||keys.d||keys.D?1:0)-(keys.ArrowLeft||keys.a||keys.A?1:0),rawY=joy.y+(keys.ArrowDown||keys.s||keys.S?1:0)-(keys.ArrowUp||keys.w||keys.W?1:0);let len=Math.hypot(rawX,rawY);if(len>1){rawX/=len;rawY/=len}let dx=rawX*Math.cos(cameraYaw)+rawY*Math.sin(cameraYaw),dz=rawY*Math.cos(cameraYaw)-rawX*Math.sin(cameraYaw);
+ if(driving){
+   const throttle=dz;carSpeed=THREE.MathUtils.clamp(carSpeed+throttle*dt*18,-7,22);carSpeed*=Math.pow(.985,dt*60);
+   if(Math.abs(carSpeed)>.15){car.rotation.y-=dx*dt*(carSpeed>=0?1:-1)*1.35;car.position.x-=Math.sin(car.rotation.y)*carSpeed*dt;car.position.z-=Math.cos(car.rotation.y)*carSpeed*dt;}
+   // Player model is hidden while seated so the head cannot clip through the roof.
+ }else{carSpeed=0;player.position.x+=dx*dt*7.2;player.position.z+=dz*dt*7.2}
+ npcs.forEach((n,i)=>{n.phase+=dt*n.speed;let a=n.phase*.32;n.group.position.x=n.origin.x+Math.sin(a)*3.2;n.group.position.z=n.origin.z+Math.cos(a)*2.2;n.group.rotation.y=Math.atan2(Math.cos(a),-Math.sin(a));});
+ player.position.x=THREE.MathUtils.clamp(player.position.x,-245,245);player.position.z=THREE.MathUtils.clamp(player.position.z,-245,245);
+ const moving=len>.08&&!driving;const limbs=player.userData.limbs;if(limbs){const swing=moving?Math.sin(performance.now()*.012)*.48:0;limbs.arms.forEach(a=>a.node.rotation.x=swing*a.side);limbs.legs.forEach(l=>l.node.rotation.x=-swing*l.side);}
+ let target=driving?car.position:player.position;const horizontal=Math.cos(cameraPitch)*cameraDistance;const camX=target.x+Math.sin(cameraYaw)*horizontal;const camY=target.y+2.2+Math.sin(cameraPitch)*cameraDistance;const camZ=target.z+Math.cos(cameraYaw)*horizontal;camera.position.lerp(new THREE.Vector3(camX,camY,camZ),.16);camera.lookAt(target.x,target.y+1.15,target.z);
+ let night=Math.max(0,Math.sin((dayTime-6)/24*Math.PI*2)*-.45);scene.background.setHSL(.55,.25,.72-night*.4);scene.fog.color.copy(scene.background);
+ food=Math.max(0,food-dt*.09);water=Math.max(0,water-dt*.13);if(food===0||water===0)health=Math.max(1,health-dt*.8);
+ updateHud();renderer.render(scene,camera);
+}
+function updateHud(){for(let [id,v] of [['health',health],['food',food],['water',water]]){$(id).style.width=v+'%';$(id+'N').textContent=Math.round(v)}$('woodN').textContent=wood;$('stoneN').textContent=stone;$('day').textContent='Day 1 · '+String(Math.floor(dayTime)).padStart(2,'0')+':'+String(Math.floor((dayTime%1)*60)).padStart(2,'0');}
+function near(a,b,d){return a.position.distanceTo(b.position)<d}
+function gather(){if(!player)return;let t=trees.find(o=>near(player,o,4));let r=rocks.find(o=>near(player,o,4));if(t){wood+=3;toast('Collected 3 wood');if(mission===0&&wood>=6){mission=1;$('task').textContent='Collect 4 stones from the rocky area.';toast('Mission complete: Wood collected!')}}else if(r){stone+=2;toast('Collected 2 stones');if(mission===1&&stone>=4){mission=2;$('task').textContent='Find the small shop near the road.';toast('Mission complete: Stone collected!')}}else toast('Move closer to a tree or rock.')}
+function use(){if(!player)return;if(!driving&&near(player,car,4)){driving=true;player.visible=false;player.traverse(o=>{o.visible=false});toast('Jeep entered · Use again to exit');return}if(driving){driving=false;carSpeed=0;player.visible=true;player.traverse(o=>{o.visible=true});player.position.set(car.position.x+Math.cos(car.rotation.y)*2.1,0,car.position.z-Math.sin(car.rotation.y)*2.1);toast('Exited jeep');return}let h=houses.find(o=>near(player,o,7));if(h){health=Math.min(100,health+20);food=Math.min(100,food+15);water=Math.min(100,water+15);toast('Cabin rest: health and supplies restored');return}if(Math.hypot(player.position.x+32,player.position.z-24)<10){food=Math.min(100,food+35);water=Math.min(100,water+35);toast('Shop supplies purchased (free demo)');return}toast('Nothing nearby. Try a cabin, shop or jeep.')}
+function save(){if(!player)return;localStorage.setItem('wildlands-save',JSON.stringify(saved()));toast('Progress saved on this device!')}
+function load(){try{let s=JSON.parse(localStorage.getItem('wildlands-save'));if(s){player.position.set(s.x,0,s.z);health=s.health;food=s.food;water=s.water;wood=s.wood;stone=s.stone;mission=s.mission;toast('Saved progress loaded')}}catch(e){}}
+$('start').onclick=()=>{$('menu').style.display='none';if(!scene){init();load()}};
+$('gather').onclick=gather;$('use').onclick=use;$('save').onclick=save;
+$('map').onclick=()=>{ $('inventory').style.display='block';$('invtext').innerHTML='Wood: '+wood+'<br>Stone: '+stone+'<br>Vehicle: '+(driving?'Driving':'Jeep parked at camp')+'<br>Mission: '+$('task').textContent+'<br><br>Large island: 500 × 500 · Explore city streets, shops and buildings · Drag the screen to rotate the camera';};
+$('closeInv').onclick=()=>$('inventory').style.display='none';
+window.addEventListener('keydown',e=>{keys[e.key]=true});window.addEventListener('keyup',e=>{keys[e.key]=false});
+// Camera listeners are attached after the renderer is created inside init().
+const stick=$('stick'),nub=$('nub');let active=false,activePointer=null;
+function joyFromPoint(x,y){
+ const r=stick.getBoundingClientRect();
+ const cx=r.left+r.width/2,cy=r.top+r.height/2;
+ const maxR=Math.max(12,Math.min(r.width,r.height)/2-25);
+ let dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy);
+ if(d>maxR){dx=dx/d*maxR;dy=dy/d*maxR;}
+ joy.x=dx/maxR;joy.y=dy/maxR;
+ nub.style.left=(r.width/2-22.5+dx)+'px';
+ nub.style.top=(r.height/2-22.5+dy)+'px';
+}
+function joyReset(){
+ active=false;activePointer=null;joy.x=0;joy.y=0;
+ nub.style.left=(stick.clientWidth/2-22.5)+'px';
+ nub.style.top=(stick.clientHeight/2-22.5)+'px';
+}
+// Mobile: use native touch events on every Android browser (including browsers
+// that also expose PointerEvent). Desktop: use mouse pointer events separately.
+stick.addEventListener('touchstart',e=>{
+ e.preventDefault();e.stopPropagation();
+ const t=e.changedTouches[0];if(!t)return;
+ active=true;activePointer=t.identifier;joyFromPoint(t.clientX,t.clientY);
+},{passive:false});
+window.addEventListener('touchmove',e=>{
+ if(!active)return;
+ const t=Array.from(e.changedTouches).find(t=>t.identifier===activePointer);
+ if(!t)return;e.preventDefault();joyFromPoint(t.clientX,t.clientY);
+},{passive:false});
+const endTouch=e=>{
+ if(active&&Array.from(e.changedTouches).some(t=>t.identifier===activePointer))joyReset();
+};
+window.addEventListener('touchend',endTouch,{passive:false});
+window.addEventListener('touchcancel',endTouch,{passive:false});
+let mouseActive=false;
+stick.addEventListener('pointerdown',e=>{
+ if(e.pointerType!=='mouse')return;
+ e.preventDefault();mouseActive=true;active=true;activePointer=e.pointerId;
+ try{stick.setPointerCapture(e.pointerId)}catch(_){}
+ joyFromPoint(e.clientX,e.clientY);
+});
+window.addEventListener('pointermove',e=>{
+ if(!mouseActive||e.pointerType!=='mouse'||e.pointerId!==activePointer)return;
+ joyFromPoint(e.clientX,e.clientY);
+});
+const endMouse=e=>{if(mouseActive&&e.pointerId===activePointer){mouseActive=false;joyReset()}};
+window.addEventListener('pointerup',endMouse);
+window.addEventListener('pointercancel',endMouse);
+window.addEventListener('blur',joyReset);
+stick.addEventListener('contextmenu',e=>e.preventDefault());
+
+})();
+</script>
+</body></html>
